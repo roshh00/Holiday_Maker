@@ -32,23 +32,27 @@ namespace Holiday_Maker
                 return;
             }
 
-            Console.WriteLine($"Aktiv kund ID: {AppData.CurrentCustomerId}");
-            Console.WriteLine($"Valt rum ID: {AppData.SelectedRoomId}");
-            Console.WriteLine("----------------------------------------");
-
-            Console.Write("Ange incheckningsdatum (ÅÅÅÅ-MM-DD): ");
-            string? checkIn = Console.ReadLine();
-
-            Console.Write("Ange utcheckningsdatum (ÅÅÅÅ-MM-DD): ");
-            string? checkOut = Console.ReadLine();
-
-            Console.Write("Ange antal gäster: ");
-            if (!int.TryParse(Console.ReadLine(), out int guests) || guests <= 0)
+            if (AppData.SearchCheckIn == null || AppData.SearchCheckOut == null ||
+                AppData.SearchCustomerId != AppData.CurrentCustomerId ||
+                AppData.SearchRoomId != AppData.SelectedRoomId ||
+                AppData.SearchGuests <= 0)
             {
-                Console.WriteLine("Ogiltigt antal gäster. Avbryter.");
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine("Vald kund, rum eller sökdatum hör inte till samma bokningsförsök. Gör sökningen igen.");
+                Console.ResetColor();
                 Console.ReadKey();
                 return;
             }
+
+            Console.WriteLine($"Aktiv kund ID: {AppData.CurrentCustomerId}");
+            Console.WriteLine($"Valt rum ID: {AppData.SelectedRoomId}");
+            Console.WriteLine($"Sökta datum: {AppData.SearchCheckIn:yyyy-MM-dd} till {AppData.SearchCheckOut:yyyy-MM-dd}");
+            Console.WriteLine($"Antal gäster: {AppData.SearchGuests}");
+            Console.WriteLine("----------------------------------------");
+
+            DateTime inDate = AppData.SearchCheckIn.Value;
+            DateTime outDate = AppData.SearchCheckOut.Value;
+            int guests = AppData.SearchGuests;
 
             try
             {
@@ -91,19 +95,6 @@ namespace Holiday_Maker
                         return;
                     }
 
-                    // 4. Beräkna antal nätter och totalpris
-                    if (!DateTime.TryParseExact(checkIn, "yyyy-MM-dd",
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out DateTime inDate) ||
-                        !DateTime.TryParseExact(checkOut, "yyyy-MM-dd",
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out DateTime outDate))
-                    {
-                        Console.WriteLine("Ange datumen i formatet ÅÅÅÅ-MM-DD.");
-                        Console.ReadKey();
-                        return;
-                    }
-
                     int nights = (int)(outDate - inDate).TotalDays;
 
                     if (nights <= 0)
@@ -112,10 +103,37 @@ namespace Holiday_Maker
                         Console.ReadKey();
                         return;
                     }
-
+                    
                     decimal totalPrice = nights * pricePerNight;
 
-                    // 5. Spara bokningen i databasen
+                    // 5. Kontrollera tillgängligheten igen innan bokningen sparas
+                    string availabilityQuery = @"
+                        SELECT 1
+                        FROM Bookings
+                        WHERE room_id = @roomId
+                          AND check_in < @checkOut
+                          AND check_out > @checkIn
+                        LIMIT 1;
+                    ";
+
+                    using (MySqlCommand availabilityCmd = new MySqlCommand(availabilityQuery, conn))
+                    {
+                        availabilityCmd.Parameters.AddWithValue("@roomId", AppData.SelectedRoomId);
+                        availabilityCmd.Parameters.AddWithValue("@checkIn", inDate);
+                        availabilityCmd.Parameters.AddWithValue("@checkOut", outDate);
+
+                        object? existingBooking = availabilityCmd.ExecuteScalar();
+                        if (existingBooking != null)
+                        {
+                            Console.ForegroundColor = ConsoleColor.Red;
+                            Console.WriteLine("\nRummet är redan bokat under de valda datumen. Bokningen avbröts.");
+                            Console.ResetColor();
+                            Console.ReadKey();
+                            return;
+                        }
+                    }
+
+                    // 6. Spara bokningen i databasen
                     string insertQuery = @"
                         INSERT INTO Bookings (customer_id, room_id, check_in, check_out, amount_guests, total_price)
                         VALUES (@customerId, @roomId, @checkIn, @checkOut, @guests, @totalPrice);
@@ -139,6 +157,11 @@ namespace Holiday_Maker
                         
                         // Nollställ det valda rummet så man inte bokar samma av misstag igen
                         AppData.SelectedRoomId = -1;
+                        AppData.SearchRoomId = -1;
+                        AppData.SearchCustomerId = -1;
+                        AppData.SearchCheckIn = null;
+                        AppData.SearchCheckOut = null;
+                        AppData.SearchGuests = 0;
                     }
                 }
             }

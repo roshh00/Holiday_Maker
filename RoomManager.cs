@@ -234,6 +234,11 @@ namespace Holiday_Maker
                     if (int.TryParse(roomInput, out int chosenRoomId))
                     {
                         AppData.SelectedRoomId = chosenRoomId;
+                        AppData.SearchRoomId = chosenRoomId;
+                        AppData.SearchCustomerId = AppData.CurrentCustomerId;
+                        AppData.SearchCheckIn = checkIn;
+                        AppData.SearchCheckOut = checkOut;
+                        AppData.SearchGuests = guests;
                         Console.ForegroundColor = ConsoleColor.Green;
                         Console.WriteLine($"\nRum med ID {AppData.SelectedRoomId} har valts! Gå till menyval 3 för att skapa bokning.");
                         Console.ResetColor();
